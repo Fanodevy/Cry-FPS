@@ -1,6 +1,7 @@
 // Copyright 2017-2020 Crytek GmbH / Crytek Group. All rights reserved.
 #pragma once
 
+#include <CryPhysics/physinterface.h>
 #include <DefaultComponents/Cameras/CameraComponent.h>
 #include <DefaultComponents/Input/InputComponent.h>
 #include <DefaultComponents/Physics/CharacterControllerComponent.h>
@@ -42,9 +43,38 @@ public:
 		desc.AddMember(&CPlayerComponent::m_fallGravity, 'fgr', "fallgravity", "Fall Gravity", "Gravity while going down (m/s2)", 28.f);
 		desc.AddMember(&CPlayerComponent::m_coyoteTime, 'cyt', "coyotetime", "Coyote Time", "Time after leaving a ledge during which a ground jump is still allowed (s)", 0.1f);
 		desc.AddMember(&CPlayerComponent::m_jumpBufferTime, 'jbt', "jumpbuffertime", "Jump Buffer Time", "Time during which a jump pressed too early is remembered (s)", 0.12f);
+
+		// Slide
+		desc.AddMember(&CPlayerComponent::m_slideMinSpeed, 'sms', "slideminspeed", "Slide Min Speed", "Speed required to start a slide (m/s)", 4.f);
+		desc.AddMember(&CPlayerComponent::m_slideEndSpeed, 'ses', "slideendspeed", "Slide End Speed", "The slide stops below this speed (m/s)", 3.f);
+		desc.AddMember(&CPlayerComponent::m_slideBoost, 'sbo', "slideboost", "Slide Boost", "Speed added when a slide starts (m/s)", 3.f);
+		desc.AddMember(&CPlayerComponent::m_slideBoostMaxSpeed, 'sbm', "slideboostmaxspeed", "Slide Boost Max Speed", "The slide boost never raises the speed above this value (m/s)", 11.f);
+		desc.AddMember(&CPlayerComponent::m_slideBoostCooldown, 'sbc', "slideboostcooldown", "Slide Boost Cooldown", "Time between two slide boosts (s)", 1.f);
+		desc.AddMember(&CPlayerComponent::m_slideFriction, 'sfr', "slidefriction", "Slide Friction", "Braking while sliding (m/s2)", 4.f);
+		desc.AddMember(&CPlayerComponent::m_slideSlopeAcceleration, 'ssa', "slideslopeacceleration", "Slide Slope Acceleration", "Pull of the slopes while sliding (m/s2)", 18.f);
+		desc.AddMember(&CPlayerComponent::m_slideMaxSlopeSpeed, 'smx', "slidemaxslopespeed", "Slide Max Slope Speed", "Slopes never raise the speed above this value (m/s)", 18.f);
+		desc.AddMember(&CPlayerComponent::m_slideSteering, 'sst', "slidesteering", "Slide Steering", "Steering strength while sliding (m/s2)", 10.f);
+		desc.AddMember(&CPlayerComponent::m_slideHeightRatio, 'shr', "slideheightratio", "Slide Height Ratio", "Height of the collider while sliding, relative to standing", 0.55f);
+		desc.AddMember(&CPlayerComponent::m_slideCameraDrop, 'scd', "slidecameradrop", "Slide Camera Drop", "How much the camera goes down while sliding (m)", 0.8f);
+		desc.AddMember(&CPlayerComponent::m_crouchSpeed, 'crs', "crouchspeed", "Crouch Speed", "Speed when a ceiling prevents standing up (m/s)", 3.f);
+
+		// Dash
+		desc.AddMember(&CPlayerComponent::m_dashSpeed, 'dsp', "dashspeed", "Dash Speed", "Speed during the dash (m/s)", 22.f);
+		desc.AddMember(&CPlayerComponent::m_dashDuration, 'ddu', "dashduration", "Dash Duration", "Duration of the dash (s)", 0.15f);
+		desc.AddMember(&CPlayerComponent::m_dashExitSpeed, 'dex', "dashexitspeed", "Dash Exit Speed", "Minimum speed kept after the dash (m/s). A higher speed before the dash is kept.", 12.f);
+		desc.AddMember(&CPlayerComponent::m_dashCooldown, 'dco', "dashcooldown", "Dash Cooldown", "Time between the end of a dash and the next one (s)", 0.6f);
+		desc.AddMember(&CPlayerComponent::m_maxAirDashes, 'mad', "maxairdashes", "Max Air Dashes", "Dashes available in the air, restored on landing", 1);
 	}
 
 private:
+	enum class EMovementState
+	{
+		Grounded,
+		Airborne,
+		Sliding,
+		Dashing
+	};
+
 	Cry::DefaultComponents::CCameraComponent* m_pCameraComponent = nullptr;
 	Cry::DefaultComponents::CInputComponent* m_pInputComponent = nullptr;
 	Cry::DefaultComponents::CCharacterControllerComponent* m_pCharacterController = nullptr;
@@ -72,7 +102,29 @@ private:
 	float m_coyoteTime = 0.1f;
 	float m_jumpBufferTime = 0.12f;
 
+	// Slide settings
+	float m_slideMinSpeed = 4.f;
+	float m_slideEndSpeed = 3.f;
+	float m_slideBoost = 3.f;
+	float m_slideBoostMaxSpeed = 11.f;
+	float m_slideBoostCooldown = 1.f;
+	float m_slideFriction = 4.f;
+	float m_slideSlopeAcceleration = 18.f;
+	float m_slideMaxSlopeSpeed = 18.f;
+	float m_slideSteering = 10.f;
+	float m_slideHeightRatio = 0.55f;
+	float m_slideCameraDrop = 0.8f;
+	float m_crouchSpeed = 3.f;
+
+	// Dash settings
+	float m_dashSpeed = 22.f;
+	float m_dashDuration = 0.15f;
+	float m_dashExitSpeed = 12.f;
+	float m_dashCooldown = 0.6f;
+	int m_maxAirDashes = 1;
+
 	// Movement state
+	EMovementState m_state = EMovementState::Airborne;
 	Vec2 m_velocity = ZERO; // Persistent horizontal velocity, world space. The physics engine owns the vertical one.
 	float m_blockedTime = 0.f;
 	float m_coyoteTimer = 0.f;
@@ -80,6 +132,21 @@ private:
 	float m_takeoffTimer = 0.f;
 	int m_airJumpsLeft = 0;
 	float m_appliedGravity = 0.f;
+
+	// Slide state
+	bool m_wantsSlide = false; // Set by the key press, cleared by its release or when a slide runs out of speed
+	float m_slideBoostTimer = 0.f;
+	bool m_isLow = false; // The collider is lowered. Can outlast the slide under a low ceiling.
+	pe_player_dimensions m_standingDimensions;
+	float m_cameraDrop = 0.f;
+
+	// Dash state
+	Vec2 m_dashDirection = ZERO;
+	float m_dashEntrySpeed = 0.f;
+	float m_dashTimer = 0.f;
+	float m_dashCooldownTimer = 0.f;
+	float m_dashBufferTimer = 0.f;
+	int m_airDashesLeft = 0;
 
 	float m_rotationSpeed = 0.002f;
 	Vec2 m_mouseDeltaRotation = ZERO;
@@ -92,14 +159,22 @@ private:
 	void InitInputs();
 
 	void Movement(float frameTime);
-	void Camera();
+	void Camera(float frameTime);
 
 	Vec2 GetWishDirection() const;
-	void ClipVelocityToObstacles(const Vec3& actualVelocity, float frameTime);
+	void ClipVelocityToObstacles(const Vec3& actualVelocity, const Vec3& groundNormal, float frameTime);
 	void UpdateGroundVelocity(const Vec2& wishDirection, float frameTime);
 	void UpdateAirVelocity(const Vec2& wishDirection, float frameTime);
+	void UpdateSlideVelocity(const Vec2& wishDirection, const Vec3& groundNormal, float frameTime);
+	void UpdateSlideState(bool isGrounded);
+	bool TryDash(const Vec2& wishDirection, bool isGrounded);
+	void EndDash();
+	void UpdateStance();
+	bool ResizeCollider(float reduction);
+	bool CanStandUp() const;
 	bool TryJump(bool isGrounded);
 	void Jump(float height);
+	void Launch(float verticalSpeed);
 	void ApplyGravity(float gravity);
 
 	void Reset();
